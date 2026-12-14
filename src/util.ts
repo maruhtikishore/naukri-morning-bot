@@ -56,6 +56,7 @@ export type Status =
   | 'low-score'
   | 'already-applied'
   | 'filtered'
+  | 'company-paused'
   | 'unknown'
   | 'error';
 

@@ -71,6 +71,11 @@ export function buildSummary(records: JobRecord[], notes: string[], mode: 'APPLY
   section('Apply by hand: recruiter questions', by('needs-questions'), true);
   section('Apply by hand: company site', by('company-site'), true);
   section('Not confirmed, check Naukri', [...by('unknown'), ...by('error')], true);
+  const paused = by('company-paused');
+  if (paused.length) {
+    const names = [...new Set(paused.map((r) => r.company))].slice(0, 4).join(', ');
+    lines.push('', `Not tried (${paused.length}): ${names} had an unconfirmed apply today.`);
+  }
   if (lines.length === 1) lines.push('', 'No new matching jobs today.');
   for (const n of notes) lines.push('', `! ${n}`);
   lines.push('', `Report: ${path.basename(reportFile)}`);

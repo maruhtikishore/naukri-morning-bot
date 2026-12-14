@@ -38,13 +38,13 @@ export function loadAnswers(): Answers | null {
   return fs.existsSync(file) ? (JSON.parse(fs.readFileSync(file, 'utf8')) as Answers) : null;
 }
 
-const BOX = '[class*="_chatBotContainer"]';
-const OPTION = [
-  `${BOX} label.mcc__label`,
-  `${BOX} label[class*="ssrc__label"]`,
-  `${BOX} label[class*="radio" i]`,
-].join(', ');
-const TEXT_INPUT = `${BOX} .textArea[contenteditable="true"]`;
+// Naukri renamed the question drawer's class (it was "_chatBotContainer", it is now "chatbot_Drawer").
+// Both are accepted so the bot keeps working if Naukri switches back.
+const BOXES = ['div.chatbot_Drawer', '[class*="_chatBotContainer"]'];
+const BOX = BOXES.join(', ');
+const inBox = (sel: string): string => BOXES.map((b) => `${b} ${sel}`).join(', ');
+const OPTION = [inBox('label.mcc__label'), inBox('label[class*="ssrc__label"]'), inBox('label[class*="radio" i]')].join(', ');
+const TEXT_INPUT = inBox('.textArea[contenteditable="true"]');
 
 const norm = (s: string): string =>
   s.toLowerCase().replace(/[^a-z0-9+#. ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -141,12 +141,12 @@ const visibleCount = (page: Page, sel: string): Promise<number> =>
   page.locator(sel).filter({ visible: true }).count().catch(() => 0);
 
 async function botTexts(page: Page): Promise<string[]> {
-  const all = await page.locator(`${BOX} .botItem`).allInnerTexts().catch(() => [] as string[]);
+  const all = await page.locator(inBox('.botItem')).allInnerTexts().catch(() => [] as string[]);
   return all.map((s) => s.trim()).filter((s) => s && !/thank you for showing interest/i.test(s));
 }
 
 async function clickSave(page: Page): Promise<void> {
-  const save = page.locator(`${BOX} .sendMsg`).filter({ visible: true }).first();
+  const save = page.locator(inBox('.sendMsg')).filter({ visible: true }).first();
   if (await save.count()) await save.click({ timeout: 4000 }).catch(() => undefined);
 }
 
@@ -161,7 +161,11 @@ export async function answerQuestionnaire(
 
   for (let step = 0; step < 15; step++) {
     await page.waitForTimeout(2000);
-    if ((await visibleCount(page, BOX)) === 0) return { finished: true, qa };
+    if ((await visibleCount(page, BOX)) === 0) {
+      // The drawer closing after the last answer means we are done. Never seeing it at all means the page
+      // changed, so say so instead of claiming the form was finished.
+      return step === 0 ? fail('could not find the recruiter question box (Naukri page may have changed)') : { finished: true, qa };
+    }
 
     const texts = await botTexts(page);
     const q = texts[texts.length - 1];

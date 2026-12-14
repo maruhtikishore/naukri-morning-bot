@@ -104,6 +104,20 @@ function prefilter(c: Card): string | null {
   return null;
 }
 
+/** page.goto with retries: Naukri occasionally stalls; back off and retry before giving up. */
+async function gotoRetry(page: Page, url: string, attempts = 3): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      return;
+    } catch (e) {
+      if (i >= attempts) throw e;
+      log(`goto failed (attempt ${i}/${attempts}), retrying: ${String(e).slice(0, 80)}`);
+      await page.waitForTimeout(5000 * i);
+    }
+  }
+}
+
 async function collectCandidates(page: Page, seen: Set<string>): Promise<{ cards: Card[]; skipped: Record<string, string> }> {
   const cards: Card[] = [];
   const skipped: Record<string, string> = {};
@@ -112,7 +126,12 @@ async function collectCandidates(page: Page, seen: Set<string>): Promise<{ cards
       for (let p = 1; p <= cfg.search.maxPagesPerSearch; p++) {
         const url = searchUrl(role, loc, p);
         log(`search: ${role} / ${loc} / page ${p}`);
-        await page.goto(url, { waitUntil: 'domcontentloaded' });
+        try {
+          await gotoRetry(page, url);
+        } catch (e) {
+          log(`search skipped after retries: ${String(e).slice(0, 80)}`);
+          break;
+        }
         await assertNotBlocked(page);
         const found = await page
           .waitForSelector('.srp-jobtuple-wrapper', { timeout: 15000 })
@@ -167,7 +186,7 @@ async function tryApply(page: Page, jobUrl: string): Promise<ApplyOutcome> {
   // Naukri sometimes sends the application first and only then shows OPTIONAL recruiter questions, so a
   // visible question form does not mean "not applied". Whatever happens, ask Naukri itself at the end.
   const confirmApplied = async (): Promise<boolean> => {
-    await page.goto(jobUrl, { waitUntil: 'domcontentloaded' });
+    await gotoRetry(page, jobUrl);
     await assertNotBlocked(page);
     await page.waitForSelector('#apply-button, #already-applied, #company-site-button', { timeout: 12000 }).catch(() => undefined);
     return page.locator('#already-applied').first().isVisible().catch(() => false);
@@ -207,7 +226,7 @@ async function tryApply(page: Page, jobUrl: string): Promise<ApplyOutcome> {
 
 async function processJob(page: Page, c: Card): Promise<JobRecord> {
   const rec: JobRecord = { ...c, status: 'unknown', date: today() };
-  await page.goto(c.url, { waitUntil: 'domcontentloaded' });
+  await gotoRetry(page, c.url);
   await assertNotBlocked(page);
   await page.waitForSelector('#apply-button, #company-site-button, #already-applied', { timeout: 12000 }).catch(() => undefined);
 
@@ -275,6 +294,9 @@ function writeReport(records: JobRecord[], skipped: Record<string, string>, note
     `## Skipped: low fit score (${by('low-score').length})`,
     table(by('low-score')),
     '',
+    `## Not tried: company had an unconfirmed apply today (${by('company-paused').length})`,
+    table(by('company-paused')),
+    '',
     '## Answers sent to recruiters (from answers.local.json)',
     records.filter((r) => r.qa?.length).length
       ? records
@@ -302,7 +324,7 @@ async function main(): Promise<void> {
   const context: BrowserContext = await launchBrowser(cfg, { width: 1366, height: 850 });
   try {
     const page = context.pages()[0] ?? (await context.newPage());
-    await page.goto('https://www.naukri.com/mnjuser/homepage', { waitUntil: 'domcontentloaded' });
+    await gotoRetry(page, 'https://www.naukri.com/mnjuser/homepage');
     await assertNotBlocked(page);
 
     const collected = await collectCandidates(page, seen);
@@ -312,12 +334,22 @@ async function main(): Promise<void> {
     const todaysApplied = Object.values(state).filter((r) => r.status === 'applied' && r.date === today()).length;
     let applied = todaysApplied;
     let failures = 0;
+    // Companies whose apply could not be confirmed in this run. Their remaining jobs are not attempted,
+    // so one company with an odd apply flow cannot trip the "3 in a row" stop and end the whole run.
+    const pausedCompanies = new Set<string>();
+    const companyKey = (name: string): string => name.trim().toLowerCase();
 
     for (const c of collected.cards) {
       if (APPLY && applied >= cfg.limits.maxApplicationsPerDay) {
         notes.push(`Daily cap of ${cfg.limits.maxApplicationsPerDay} applications reached.`);
         log('daily cap reached, stopping');
         break;
+      }
+      if (APPLY && pausedCompanies.has(companyKey(c.company))) {
+        // Not saved to state, so the job is tried again on a later day.
+        records.push({ ...c, status: 'company-paused', note: 'An earlier apply to this company was not confirmed today.', date: today() });
+        log(`company-paused      ${c.title} @ ${c.company}`);
+        continue;
       }
       try {
         const rec = await processJob(page, c);
@@ -329,6 +361,7 @@ async function main(): Promise<void> {
           failures = 0;
         } else if (rec.status === 'unknown' || rec.status === 'error') {
           failures++;
+          pausedCompanies.add(companyKey(rec.company));
         }
         if (failures >= cfg.limits.maxConsecutiveFailures) {
           throw new AbortRun(`${failures} unconfirmed applies in a row. Stopping so nothing goes wrong silently.`);

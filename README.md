@@ -78,7 +78,7 @@ powershell -ExecutionPolicy Bypass -File deploy\install-windows-task.ps1 -At 7:0
 | `limits.maxApplicationsPerDay` | **Total** confirmed applications per day, across all runs | 5 |
 | `limits.maxQuestionnaireApplicationsPerDay` | Applications that needed question-answering (also count toward the total) | 1 |
 | `limits.delayMinSeconds` / `delayMaxSeconds` | Random pause between jobs | 6 / 14 |
-| `limits.maxConsecutiveFailures` | Stop after this many unconfirmed applies in a row | 3 |
+| `limits.maxConsecutiveFailures` | Stop after this many unconfirmed applies in a row. After one unconfirmed apply, the bot skips that company's other jobs for the rest of the run (shown as "Not tried" in the report), so the count only grows across different companies | 3 |
 | `notify.enabled` | Send the WhatsApp summary | true |
 | `browserChannel`, `headless` | `chrome` / `chromium`; show or hide the window | chrome, false |
 
@@ -169,7 +169,8 @@ Naukri's OTP / bot checks. Environment overrides: `NAUKRI_PROFILE_DIR`, `NAUKRI_
 | "profile is already in use" | A Chrome window from an earlier run is still open. Close it (or run `shutdown-bot.bat`) |
 | No WhatsApp message | Check `notify.local.json`, run `npm run notify-test`, check Green API status |
 | Nothing was applied | Normal on quiet days. Read the report: most jobs need recruiter answers or apply on the company site |
-| "Unconfirmed" application | The click happened but Naukri did not show "Applied". Check the Application status page |
+| "Unconfirmed" application | The click happened but Naukri did not show "Applied". Check the Application status page. The company's other jobs are skipped that day |
+| "Not tried: company had an unconfirmed apply today" | Jobs skipped after the same company's earlier apply was unconfirmed. They are retried on a later day |
 | Did not run at 7:00 AM | PC was shut down / signed out, or wake timers are off. Check `data/logs/scheduler.log` |
 
 ## Project layout
