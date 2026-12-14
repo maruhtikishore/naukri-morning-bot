@@ -92,6 +92,8 @@ function prefilter(c: Card): string | null {
   if (!c.id || !c.url) return 'unreadable card';
   if (!new RegExp(cfg.filters.titleMustMatch, 'i').test(c.title)) return 'title not a testing/QA role';
   if (new RegExp(cfg.filters.titleExclude, 'i').test(c.title)) return 'title excluded (level/other role)';
+  const badCo = (cfg.filters.companyExclude ?? []).find((n) => c.company.toLowerCase().includes(n.toLowerCase()));
+  if (badCo) return `company excluded (${badCo})`;
   const range = parseExperience(c.experience);
   if (range) {
     const y = cfg.profile.yearsExperience;

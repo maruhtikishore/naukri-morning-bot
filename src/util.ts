@@ -23,6 +23,8 @@ export interface Config {
     /** A job must mention at least one of these terms to be considered a fit. */
     requireAny: string[];
     descriptionExclude: string[];
+    /** Skip jobs whose company name contains any of these (case-insensitive). */
+    companyExclude?: string[];
   };
   scoring: {
     positive: Record<string, number>;

@@ -23,7 +23,8 @@
     "titleExclude": "manager|lead|architect|head|principal|director|trainee|intern|fresher|java developer|devops|data engineer|manual|contract|walk-in|walkin|\\bjava\\b|selenium|appium",
     "minScore": 8,
     "requireAny": ["playwright", "typescript", "javascript", "mocha", "api testing", "postman", "rest api"],
-    "descriptionExclude": []
+    "descriptionExclude": [],
+    "companyExclude": ["infosys"]
   },
   "scoring": {
     "playwrightShield": ["selenium", "java", "core java", "rest assured", "appium"],
